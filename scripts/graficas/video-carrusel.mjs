@@ -24,7 +24,7 @@ function altoDe(archivo) {
   return parseInt(salida.toString().trim(), 10)
 }
 
-export function generarVideoCarrusel(archivos, salida) {
+export function generarVideoCarrusel(archivos, salida, duracionTotal = DURACION_TOTAL) {
   if (archivos.length < 2) {
     console.log('Menos de 2 slides, no se genera vídeo.')
     return
@@ -37,7 +37,7 @@ export function generarVideoCarrusel(archivos, salida) {
 
   // total = n*dur - (n-1)*transición  =>  dur = (total + (n-1)*transición) / n
   const n = archivos.length
-  const durSlide = (DURACION_TOTAL + (n - 1) * DUR_TRANSICION) / n
+  const durSlide = (duracionTotal + (n - 1) * DUR_TRANSICION) / n
 
   const inputs = archivos.flatMap((f) => ['-loop', '1', '-t', durSlide.toFixed(2), '-i', f])
   const pads = archivos.map((_, i) => `[${i}:v]pad=${ANCHO}:${alto}:0:(${alto}-ih)/2:color=${FONDO}[p${i}]`)
@@ -72,5 +72,5 @@ export function generarVideoCarrusel(archivos, salida) {
     { stdio: 'inherit' }
   )
 
-  console.log('Vídeo generado:', salida, `(${n} slides, ${durSlide.toFixed(2)}s/slide, ~${DURACION_TOTAL}s total)`)
+  console.log('Vídeo generado:', salida, `(${n} slides, ${durSlide.toFixed(2)}s/slide, ~${duracionTotal}s total)`)
 }

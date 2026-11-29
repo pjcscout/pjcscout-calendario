@@ -83,10 +83,8 @@ jobs:
       - name: Instalar ffmpeg (con libx264 y xfade) para los vídeos
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg
 
-      - name: Generar vídeos de resultados y clasificación (carrusel de las ligas)
-        run: |
-          node scripts/graficas/generar-video-resultados.mjs
-          node scripts/graficas/generar-video-clasificacion.mjs
+      - name: Generar vídeo de la jornada (resultado + clasificación por liga)
+        run: node scripts/graficas/generar-video-jornada.mjs
 
       - name: Subir gráficas como artefacto
         uses: actions/upload-artifact@v4
