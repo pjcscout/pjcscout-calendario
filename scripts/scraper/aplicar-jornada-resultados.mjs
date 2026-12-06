@@ -32,9 +32,32 @@ function jsEventoDh7(e) {
   return `{ tipo: ${jsString(e.tipo)}, minuto: ${e.minuto}, jugador: ${jsString(e.jugador)}, equipoId: ${jsString(e.equipoId)} }`
 }
 
+const resultadosJs = readFileSync('src/data/resultados.js', 'utf8')
+
+// Un grupo puede no haber avanzado de jornada esta semana (descanso/bye) y
+// aun así venir incluido en salida-eventos-jN.json (que agrupa TODO lo que
+// el scraper tocó esta ejecución, no solo lo nuevo). Si ese grupo+jornada ya
+// tiene entradas en resultados.js, es una re-scrapeada de algo ya fusionado:
+// fusionarlo otra vez duplicaría claves y, peor, doblaría sus minutos en el
+// siguiente paso. Por eso cada entrada se filtra por si su prefijo
+// "grupo__jN__" ya existe en el fichero antes de añadirla.
+function grupoJornadaDe(id) {
+  const m = id.match(/^(.+)__j(\d+)__/)
+  return m ? { grupo: m[1], jornada: m[2] } : null
+}
+function yaMergeado(grupo, jornada) {
+  return resultadosJs.includes(`"${grupo}__j${jornada}__`)
+}
+
 const nuevasLineas = []
+const gruposSaltados = new Set()
 
 for (const [id, datos] of Object.entries(eventosFfcv)) {
+  const gj = grupoJornadaDe(id)
+  if (gj && yaMergeado(gj.grupo, gj.jornada)) {
+    gruposSaltados.add(gj.grupo)
+    continue
+  }
   const { golesLocal, golesVisitante } = datos.resultado
   const eventos = datos.eventos.map(jsEventoFfcv).join(', ')
   const local = datos.porteros?.local ? jsString(datos.porteros.local) : 'null'
@@ -45,6 +68,11 @@ for (const [id, datos] of Object.entries(eventosFfcv)) {
 }
 
 for (const [id, datos] of Object.entries(eventosDh7)) {
+  const gj = grupoJornadaDe(id)
+  if (gj && yaMergeado(gj.grupo, gj.jornada)) {
+    gruposSaltados.add(gj.grupo)
+    continue
+  }
   const { golesLocal, golesVisitante } = datos.resultado
   const eventos = datos.eventos.map(jsEventoDh7).join(', ')
   const local = datos.porteroLocal ? jsString(datos.porteroLocal) : 'null'
@@ -54,12 +82,17 @@ for (const [id, datos] of Object.entries(eventosDh7)) {
   )
 }
 
-const resultadosJs = readFileSync('src/data/resultados.js', 'utf8')
-const idxCierre = resultadosJs.lastIndexOf('\n}')
-if (idxCierre === -1) throw new Error('No se encontró el cierre del objeto RESULTADOS')
+if (nuevasLineas.length > 0) {
+  const idxCierre = resultadosJs.lastIndexOf('\n}')
+  if (idxCierre === -1) throw new Error('No se encontró el cierre del objeto RESULTADOS')
+  const nuevoContenido = resultadosJs.slice(0, idxCierre) + '\n' + nuevasLineas.join('\n') + resultadosJs.slice(idxCierre)
+  writeFileSync('src/data/resultados.js', nuevoContenido)
+}
 
-const nuevoContenido = resultadosJs.slice(0, idxCierre) + '\n' + nuevasLineas.join('\n') + resultadosJs.slice(idxCierre)
-writeFileSync('src/data/resultados.js', nuevoContenido)
+// Los grupos saltados aquí no deben sumar minutos tampoco: el siguiente paso
+// del pipeline (aplicar-jornada-minutos.mjs) lee este fichero para excluirlos.
+writeFileSync('scripts/scraper/grupos-ya-mergeados.json', JSON.stringify([...gruposSaltados]))
 
 console.log('Añadidas', nuevasLineas.length, 'entradas a resultados.js')
 console.log('  FFCV jornada', JORNADA, ':', Object.keys(eventosFfcv).length, '- DH7 jornada', jornadaDh7, ':', Object.keys(eventosDh7).length)
+if (gruposSaltados.size > 0) console.log('  Grupos ya mergeados esta jornada, saltados:', [...gruposSaltados].join(', '))

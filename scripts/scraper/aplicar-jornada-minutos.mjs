@@ -6,6 +6,7 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { MINUTOS_JUGADOS } from '../../src/data/minutosJugados.js'
 import { jornadasDeGrupo } from '../../src/utils/fixtures.js'
+import { equiposPorGrupo } from '../../src/data/equipos.js'
 
 const JORNADA = parseInt(process.env.JORNADA, 10)
 if (!JORNADA) throw new Error('Falta la env var JORNADA (número de jornada)')
@@ -20,6 +21,18 @@ const ficheroDh7 = jornadaDh7 ? `scripts/scraper/salida-minutos-dh7-j${jornadaDh
 const nuevosFfcv = JSON.parse(readFileSync(`scripts/scraper/salida-minutos-ffcv-j${JORNADA}.json`, 'utf8'))
 const nuevosDh7 = ficheroDh7 && existsSync(ficheroDh7) ? JSON.parse(readFileSync(ficheroDh7, 'utf8')) : {}
 const nuevos = { ...nuevosFfcv, ...nuevosDh7 }
+
+// aplicar-jornada-resultados.mjs ya ha descartado los grupos cuya jornada
+// estaba repetida (bye/descanso esta semana) para evitar duplicar claves en
+// resultados.js; hay que excluir esos mismos equipos aquí o se doblarían
+// sus minutos (ya pasó una vez con DH7 antes de existir este fichero).
+const ficheroSaltados = 'scripts/scraper/grupos-ya-mergeados.json'
+const gruposSaltados = existsSync(ficheroSaltados) ? JSON.parse(readFileSync(ficheroSaltados, 'utf8')) : []
+const equiposSaltados = new Set(gruposSaltados.flatMap((g) => equiposPorGrupo(g).map((e) => e.id)))
+for (const equipoId of Object.keys(nuevos)) {
+  if (equiposSaltados.has(equipoId)) delete nuevos[equipoId]
+}
+if (gruposSaltados.length > 0) console.log('Grupos ya mergeados, minutos no sumados:', gruposSaltados.join(', '))
 
 const total = structuredClone(MINUTOS_JUGADOS)
 for (const [equipoId, jugadores] of Object.entries(nuevos)) {
