@@ -36,28 +36,41 @@ const resultadosJs = readFileSync('src/data/resultados.js', 'utf8')
 
 // Un grupo puede no haber avanzado de jornada esta semana (descanso/bye) y
 // aun así venir incluido en salida-eventos-jN.json (que agrupa TODO lo que
-// el scraper tocó esta ejecución, no solo lo nuevo). Si ese grupo+jornada ya
-// tiene entradas en resultados.js, es una re-scrapeada de algo ya fusionado:
-// fusionarlo otra vez duplicaría claves y, peor, doblaría sus minutos en el
-// siguiente paso. Por eso cada entrada se filtra por si su prefijo
-// "grupo__jN__" ya existe en el fichero antes de añadirla.
-function grupoJornadaDe(id) {
-  const m = id.match(/^(.+)__j(\d+)__/)
-  return m ? { grupo: m[1], jornada: m[2] } : null
+// el scraper tocó esta ejecución, no solo lo nuevo). Si una entrada ya
+// existe en resultados.js, es una re-scrapeada de un partido ya fusionado:
+// fusionarla otra vez duplicaría su clave. Por eso se comprueba CADA id
+// exacto, no solo el prefijo "grupo__jN__" — un reintento parcial con
+// SOLO_PARTIDOS puede tocar la misma jornada que ya tiene algunos partidos
+// fusionados de un intento anterior, y esos partidos nuevos sí hay que
+// añadirlos aunque el grupo+jornada ya tuviera entradas.
+function grupoDe(id) {
+  const m = id.match(/^(.+)__j\d+__/)
+  return m ? m[1] : null
 }
-function yaMergeado(grupo, jornada) {
-  return resultadosJs.includes(`"${grupo}__j${jornada}__`)
+function yaExiste(id) {
+  return resultadosJs.includes(`"${id}":`)
 }
 
 const nuevasLineas = []
-const gruposSaltados = new Set()
+// Un grupo solo se excluye de la suma de minutos si TODO lo que esta
+// ejecución tocó para él ya eran duplicados (el caso de descanso/bye): si
+// se añadió aunque sea una entrada nueva, sus minutos son legítimos y no
+// hay que tocarlos (ver aplicar-jornada-minutos.mjs).
+const nuevosPorGrupo = new Map()
+const saltadosPorGrupo = new Map()
+function registrar(id, fueNuevo) {
+  const g = grupoDe(id)
+  if (!g) return
+  const mapa = fueNuevo ? nuevosPorGrupo : saltadosPorGrupo
+  mapa.set(g, (mapa.get(g) || 0) + 1)
+}
 
 for (const [id, datos] of Object.entries(eventosFfcv)) {
-  const gj = grupoJornadaDe(id)
-  if (gj && yaMergeado(gj.grupo, gj.jornada)) {
-    gruposSaltados.add(gj.grupo)
+  if (yaExiste(id)) {
+    registrar(id, false)
     continue
   }
+  registrar(id, true)
   const { golesLocal, golesVisitante } = datos.resultado
   const eventos = datos.eventos.map(jsEventoFfcv).join(', ')
   const local = datos.porteros?.local ? jsString(datos.porteros.local) : 'null'
@@ -68,11 +81,11 @@ for (const [id, datos] of Object.entries(eventosFfcv)) {
 }
 
 for (const [id, datos] of Object.entries(eventosDh7)) {
-  const gj = grupoJornadaDe(id)
-  if (gj && yaMergeado(gj.grupo, gj.jornada)) {
-    gruposSaltados.add(gj.grupo)
+  if (yaExiste(id)) {
+    registrar(id, false)
     continue
   }
+  registrar(id, true)
   const { golesLocal, golesVisitante } = datos.resultado
   const eventos = datos.eventos.map(jsEventoDh7).join(', ')
   const local = datos.porteroLocal ? jsString(datos.porteroLocal) : 'null'
@@ -81,6 +94,12 @@ for (const [id, datos] of Object.entries(eventosDh7)) {
     `  ${jsString(id)}: { resultado: { golesLocal: ${golesLocal}, golesVisitante: ${golesVisitante} }, eventos: [${eventos}], porteros: { local: ${local}, visitante: ${visitante} } },`
   )
 }
+
+// Grupo "saltado" de verdad (para minutos) = no se le añadió ninguna
+// entrada nueva esta ejecución, pero sí se descartó alguna por duplicada.
+const gruposSaltados = new Set(
+  [...saltadosPorGrupo.keys()].filter((g) => !nuevosPorGrupo.has(g))
+)
 
 if (nuevasLineas.length > 0) {
   const idxCierre = resultadosJs.lastIndexOf('\n}')
